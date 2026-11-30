@@ -85,7 +85,7 @@ export const modules = [
           { id: 'css-02', title: 'Селекторы и классы', file: 'css/css-02.js' },
           { id: 'css-03', title: 'Каскад, наследование, специфичность', file: 'css/css-03.js' },
           { id: 'css-04', title: 'Современные селекторы', file: 'css/css-04.js' },
-          { id: 'css-05', title: 'Сброс стилей и методология БЭМ' }
+          { id: 'css-05', title: 'Сброс стилей и методология БЭМ', file: 'css/css-05.js' }
         ]
       },
       {
