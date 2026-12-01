@@ -103,7 +103,7 @@ export const modules = [
         steps: [
           { id: 'css-11', title: 'Блочная модель и логические свойства', file: 'css/css-11.js' },
           { id: 'css-12', title: 'Отображение и поток', file: 'css/css-12.js' },
-          { id: 'css-13', title: 'Декоративные эффекты' }
+          { id: 'css-13', title: 'Декоративные эффекты', file: 'css/css-13.js' }
         ]
       }
     ]
