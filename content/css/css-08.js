@@ -23,30 +23,19 @@
    для такого семейства не объявлен; исключение – что файл по
    указанному адресу не загрузился.
 
-   Помощники для токенов (isRootRule, baseTokens) повторяют шаг
-   css-07; когда они понадобятся третьему шагу, их место – в
-   shared.js.
+   Помощники для токенов (isRootRule, baseTokens) и удаление
+   объявлений (stripDecls) живут в shared.js: ими пользуются
+   и соседние шаги.
    ================================================================== */
 
 import { diagnoseCss } from '../../js/cssvalidator.js';
 import {
-  linked, syntax, cssLine, declFor, inLayer, addToHead, STYLE_LINK
+  linked, syntax, cssLine, lastLine, declFor, isRootRule, baseTokens,
+  stripDecls, addToHead, STYLE_LINK
 } from './shared.js';
-
-const lastLine = c => ({ file: 'css', line: Math.max(1, c.css.text.split('\n').length) });
 
 /* Стек считается законченным, если последнее имя – родовое семейство */
 const GENERIC = /(^|,)\s*(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded)\s*$/i;
-
-/* ---------- Токены ---------- */
-
-const ROOT_SEL = /^(:root|html|html:root|:where\(:root\)|:root:where\(html\))$/i;
-const isRootRule = r => (r?.selectors || []).some(s => ROOT_SEL.test(s.trim()));
-
-/* Токены, объявленные на :root в слое base */
-const baseTokens = c => c.css.rules
-  .filter(r => isRootRule(r) && inLayer(r, 'base'))
-  .flatMap(r => r.decls.filter(d => d.prop.startsWith('--')));
 
 /* ---------- Имена семейств ---------- */
 
@@ -273,30 +262,12 @@ function baseCss(title) {
   ].join('\n');
 }
 
-/* Объявления шрифта, записанные стеком напрямую: их место занимают токены.
-   Комментарии при разборе заменяются пробелами с сохранением переводов
-   строки, поэтому номера строк совпадают с исходным текстом. */
+/* Объявления шрифта, записанные стеком напрямую: их место занимают токены */
 const literalFamilyDecls = c => c.css.decls.filter(d =>
   d.prop.toLowerCase() === 'font-family' &&
   !/^@font-face\b/i.test(d.rule?.prelude || '') &&
   !/var\(\s*--/.test(d.value) &&
   !/^inherit$/i.test(d.value.trim()));
-
-function stripDecls(css, decls) {
-  const drop = new Set();
-  for (const d of decls) {
-    const height = String(d.raw ?? '').split('\n').length;
-    for (let i = 0; i < height; i++) drop.add(d.line + i);
-  }
-  const kept = css.split('\n').filter((_, i) => !drop.has(i + 1));
-  let out = kept.join('\n');
-  let prev;
-  do {
-    prev = out;
-    out = out.replace(/^[ \t]*[^{}\n]+\{[ \t]*\n(?:[ \t]*(?:\/\*[^\n]*\*\/[ \t]*)?\n)*[ \t]*\}[ \t]*\n?/gm, '');
-  } while (out !== prev);
-  return out.replace(/\n{3,}/g, '\n\n');
-}
 
 /* Правила @font-face ставятся после объявления слоёв, до самих слоёв */
 function withFontFaces(css, block) {

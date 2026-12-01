@@ -33,6 +33,9 @@ export const htmlLine = (c, re) => {
   return l ? { file: 'html', line: l } : null;
 };
 
+/* Последняя строка таблицы стилей – запасная привязка требования */
+export const lastLine = c => ({ file: 'css', line: Math.max(1, c.css.text.split('\n').length) });
+
 /* Требование «таблица стилей без синтаксических ошибок» проверяет
    слой диагностики; здесь – «подключение style.css на месте». */
 export const STYLE_LINK = /<link\b[^>]*rel\s*=\s*["']?[^"'>]*stylesheet[^>]*href\s*=\s*["']?(?:\.\/)?style\.css|<link\b[^>]*href\s*=\s*["']?(?:\.\/)?style\.css[^>]*rel\s*=\s*["']?[^"'>]*stylesheet/i;
@@ -91,6 +94,15 @@ export const inLayer = (rule, name) =>
 /* Правило вне всех каскадных слоёв */
 export const unlayered = rule => !(rule.context || []).some(p => /^@layer\b/i.test(p.trim()));
 
+/* Селектор, которым объявляют токены всей страницы */
+const ROOT_SEL = /^(:root|html|html:root|:where\(:root\)|:root:where\(html\))$/i;
+export const isRootRule = r => (r?.selectors || []).some(s => ROOT_SEL.test(s.trim()));
+
+/* Токены, объявленные на :root в слое base */
+export const baseTokens = c => c.css.rules
+  .filter(r => isRootRule(r) && inLayer(r, 'base'))
+  .flatMap(r => r.decls.filter(d => d.prop.startsWith('--')));
+
 /* Цвет, который браузер вычислит для значения value, в виде строки rgb(…) */
 export function computedColor(m, value) {
   const probe = m.doc.createElement('span');
@@ -136,4 +148,25 @@ export function rgbOf(value) {
   if (!m) return null;
   const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
   return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 };
+}
+
+/* Убрать из таблицы стилей перечисленные объявления, а вместе с ними –
+   правила, которые остались без объявлений: их место занимают новые
+   правила шага. Комментарии при разборе заменяются пробелами с
+   сохранением переводов строки, поэтому номера строк совпадают с
+   исходным текстом и строки можно удалять по номеру. */
+export function stripDecls(css, decls) {
+  const drop = new Set();
+  for (const d of decls) {
+    const height = String(d.raw ?? '').split('\n').length;
+    for (let i = 0; i < height; i++) drop.add(d.line + i);
+  }
+  const kept = css.split('\n').filter((_, i) => !drop.has(i + 1));
+  let out = kept.join('\n');
+  let prev;
+  do {
+    prev = out;
+    out = out.replace(/^[ \t]*[^{}\n]+\{[ \t]*\n(?:[ \t]*(?:\/\*[^\n]*\*\/[ \t]*)?\n)*[ \t]*\}[ \t]*\n?/gm, '');
+  } while (out !== prev);
+  return out.replace(/\n{3,}/g, '\n\n');
 }

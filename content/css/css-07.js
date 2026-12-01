@@ -25,11 +25,10 @@
 import { diagnoseCss } from '../../js/cssvalidator.js';
 import { contrast, NAMED } from '../../js/colors.js';
 import {
-  linked, syntax, cssLine, htmlLine, addToHead, STYLE_LINK,
-  rulesFor, inLayer, rgbOf, computedColor, addClassToParagraph
+  linked, syntax, cssLine, htmlLine, lastLine, addToHead, STYLE_LINK,
+  rulesFor, isRootRule, baseTokens, stripDecls,
+  rgbOf, computedColor, addClassToParagraph
 } from './shared.js';
-
-const lastLine = c => ({ file: 'css', line: Math.max(1, c.css.text.split('\n').length) });
 
 /* Порог контраста уровня AA для основного текста */
 const AA = 4.5;
@@ -106,17 +105,8 @@ const colorOf = (m, el) => (shown(m, el) ? colorKey(rgbAny(m, m.cs(el).color)) :
 
 /* ---------- Токены ---------- */
 
-/* Селектор, которым объявляют токены всей страницы */
-const ROOT_SEL = /^(:root|html|html:root|:where\(:root\)|:root:where\(html\))$/i;
-const isRootRule = r => (r?.selectors || []).some(s => ROOT_SEL.test(s.trim()));
-
 /* Имена объявленных пользовательских свойств */
 const tokenNames = c => [...new Set(c.css.decls.filter(d => d.prop.startsWith('--')).map(d => d.prop))];
-
-/* Токены, объявленные на :root в слое base */
-const baseTokens = c => c.css.rules
-  .filter(r => isRootRule(r) && inLayer(r, 'base'))
-  .flatMap(r => r.decls.filter(d => d.prop.startsWith('--')));
 
 /* Вычисленные значения токенов, которые браузер понимает как цвет.
    Значения берутся с корневого элемента, поэтому в тёмной теме
@@ -285,26 +275,6 @@ function baseCss(title) {
     '}',
     ''
   ].join('\n');
-}
-
-/* Убрать из таблицы стилей объявления цвета и фона: их место занимают
-   правила на токенах. Комментарии при разборе заменяются пробелами с
-   сохранением переводов строки, поэтому номера строк совпадают с
-   исходным текстом и строки можно удалять по номеру. */
-function stripColorDecls(css, decls) {
-  const drop = new Set();
-  for (const d of decls) {
-    const height = String(d.raw ?? '').split('\n').length;
-    for (let i = 0; i < height; i++) drop.add(d.line + i);
-  }
-  const kept = css.split('\n').filter((_, i) => !drop.has(i + 1));
-  let out = kept.join('\n');
-  let prev;
-  do {
-    prev = out;
-    out = out.replace(/^[ \t]*[^{}\n]+\{[ \t]*\n(?:[ \t]*(?:\/\*[^\n]*\*\/[ \t]*)?\n)*[ \t]*\}[ \t]*\n?/gm, '');
-  } while (out !== prev);
-  return out.replace(/\n{3,}/g, '\n\n');
 }
 
 /* Абзац для класса note, если класс из шага 3 потерялся */
@@ -582,7 +552,7 @@ export default {
     const title = (c.html.text('h1') || 'Мой проект').replace(/\*\//g, '');
     let css = c.css.text;
     if (!css.trim() || diagnoseCss(css).length) css = baseCss(title);
-    else css = stripColorDecls(css, colorDecls(c));
+    else css = stripDecls(css, colorDecls(c));
     css = `${css.replace(/\s*$/, '')}\n\n${TOKEN_RULES}\n\n${COMPONENT_RULES}\n`;
     return { html, css };
   },

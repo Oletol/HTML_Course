@@ -94,7 +94,7 @@ export const modules = [
           { id: 'css-06', title: 'Цвет и фон', file: 'css/css-06.js' },
           { id: 'css-07', title: 'Пользовательские свойства и темы', file: 'css/css-07.js' },
           { id: 'css-08', title: 'Шрифты', file: 'css/css-08.js' },
-          { id: 'css-09', title: 'Размер и единицы' },
+          { id: 'css-09', title: 'Размер и единицы', file: 'css/css-09.js' },
           { id: 'css-10', title: 'Текст и абзац' }
         ]
       },
