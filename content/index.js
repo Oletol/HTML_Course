@@ -135,8 +135,8 @@ export const modules = [
       {
         title: 'Формы и интерфейс',
         steps: [
-          { id: 'css-23', title: 'Оформление полей' },
-          { id: 'css-24', title: 'Собственные флажки и переключатели' }
+          { id: 'css-23', title: 'Оформление полей', file: 'css/css-23.js' },
+          { id: 'css-24', title: 'Собственные флажки и переключатели', file: 'css/css-24.js' }
         ]
       },
       {
