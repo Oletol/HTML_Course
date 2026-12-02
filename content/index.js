@@ -116,11 +116,11 @@ export const modules = [
       {
         title: 'Раскладка',
         steps: [
-          { id: 'css-14', title: 'Flexbox: оси и выравнивание' },
-          { id: 'css-15', title: 'Flexbox: гибкость и перенос' },
-          { id: 'css-16', title: 'Grid: колонки и промежутки' },
-          { id: 'css-17', title: 'Grid: области и авторазмещение' },
-          { id: 'css-18', title: 'Позиционирование' }
+          { id: 'css-14', title: 'Flexbox: оси и выравнивание', file: 'css/css-14.js' },
+          { id: 'css-15', title: 'Flexbox: гибкость и перенос', file: 'css/css-15.js' },
+          { id: 'css-16', title: 'Grid: колонки и промежутки', file: 'css/css-16.js' },
+          { id: 'css-17', title: 'Grid: области и авторазмещение', file: 'css/css-17.js' },
+          { id: 'css-18', title: 'Позиционирование', file: 'css/css-18.js' },
         ]
       },
       {
