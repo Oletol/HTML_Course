@@ -126,10 +126,10 @@ export const modules = [
       {
         title: 'Адаптивность',
         steps: [
-          { id: 'css-19', title: 'Медиазапросы и mobile-first' },
-          { id: 'css-20', title: 'Контейнерные запросы' },
-          { id: 'css-21', title: 'Гибкие размеры' },
-          { id: 'css-22', title: 'Адаптивные изображения' }
+          { id: 'css-19', title: 'Медиазапросы и mobile-first', file: 'css/css-19.js' },
+          { id: 'css-20', title: 'Контейнерные запросы', file: 'css/css-20.js' },
+          { id: 'css-21', title: 'Гибкие размеры', file: 'css/css-21.js' },
+          { id: 'css-22', title: 'Адаптивные изображения', file: 'css/css-22.js' }
         ]
       },
       {
