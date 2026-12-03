@@ -11,6 +11,7 @@
    ================================================================== */
 
 import { store, normalizeGroup } from './store.js';
+import { projectId } from './firebase-init.js';
 
 const $ = id => document.getElementById(id);
 const form = $('loginForm');
@@ -24,11 +25,31 @@ const GROUP_RE = /^[a-z0-9-]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MIN_PASSWORD = 6; /* минимум Firebase Authentication */
 
+/* Русские буквы в email и коде группы – частая причина, по которой студент
+   не может войти: «а», «о», «е», «с», «р», «х», «у» выглядят как латинские.
+   Firebase такой адрес принимает, письмо со сменой пароля уходит в никуда. */
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
 const MSG = {
   email: 'Введите email полностью, например ivanov@mail.ru.',
   password: `Пароль – не короче ${MIN_PASSWORD} знаков.`,
   passwordEmpty: 'Введите пароль.'
 };
+
+function emailProblem(value, formatMessage = MSG.email) {
+  const v = String(value).trim();
+  if (CYRILLIC_RE.test(v)) {
+    return 'В адресе есть русские буквы – наберите email латиницей. Русские «а», «о», «е», «с», «р», «х» выглядят как латинские, но письмо на такой адрес не дойдёт.';
+  }
+  return EMAIL_RE.test(v) ? '' : formatMessage;
+}
+
+function groupProblem(raw, normalized) {
+  if (CYRILLIC_RE.test(String(raw))) {
+    return 'В коде группы есть русские буквы – наберите его латиницей.';
+  }
+  return GROUP_RE.test(normalized) ? '' : 'Код группы пишется латиницей и цифрами, без пробелов – так, как его назвал преподаватель.';
+}
 
 /* ---------- Ошибки у полей ---------- */
 function setError(input, message) {
@@ -119,8 +140,8 @@ form.addEventListener('submit', async e => {
   const ok = [
     setError(last, NAME_RE.test(last.value.trim()) ? '' : 'Введите фамилию буквами, от 2 до 40 символов.'),
     setError(first, NAME_RE.test(first.value.trim()) ? '' : 'Введите имя буквами, от 2 до 40 символов.'),
-    setError(group, GROUP_RE.test(g) ? '' : 'Код группы пишется латиницей и цифрами, без пробелов – так, как его назвал преподаватель.'),
-    setError(email, EMAIL_RE.test(email.value.trim()) ? '' : MSG.email),
+    setError(group, groupProblem(group.value, g)),
+    setError(email, emailProblem(email.value)),
     setError(password, password.value.length >= MIN_PASSWORD ? '' : MSG.password)
   ].every(Boolean);
   if (!ok) return focusFirstError(form);
@@ -149,7 +170,7 @@ signinForm.addEventListener('submit', async e => {
   e.preventDefault();
   const email = $('inEmail'), password = $('inPassword');
   const ok = [
-    setError(email, EMAIL_RE.test(email.value.trim()) ? '' : MSG.email),
+    setError(email, emailProblem(email.value)),
     setError(password, password.value ? '' : MSG.passwordEmpty)
   ].every(Boolean);
   if (!ok) return focusFirstError(signinForm);
@@ -181,13 +202,13 @@ $('btnReset').addEventListener('click', async () => {
   const email = $('inEmail');
   $('signinError').textContent = '';
   $('signinInfo').textContent = '';
-  if (!setError(email, EMAIL_RE.test(email.value.trim()) ? '' : 'Введите email, и мы пришлём на него ссылку для смены пароля.')) {
+  if (!setError(email, emailProblem(email.value, 'Введите email, и мы пришлём на него ссылку для смены пароля.'))) {
     return email.focus();
   }
   await busy($('btnReset'), async () => {
     try {
       await store.resetPassword(email.value);
-      $('signinInfo').textContent = 'Если такой email зарегистрирован, на него придёт письмо со ссылкой для нового пароля. Проверьте и папку «Спам».';
+      $('signinInfo').textContent = `Если такой email зарегистрирован, за несколько минут придёт письмо со ссылкой для нового пароля. Отправитель – noreply@${projectId}.firebaseapp.com: поищите письмо в почте по слову noreply, в том числе в папке «Спам». Если письма нет и через полчаса, напишите преподавателю – возможно, профиль заведён на другой адрес.`;
     } catch (err) {
       console.warn(err);
       $('signinError').textContent = serverMessage(err);
@@ -200,7 +221,7 @@ linkForm.addEventListener('submit', async e => {
   e.preventDefault();
   const email = $('linkEmail'), password = $('linkPassword');
   const ok = [
-    setError(email, EMAIL_RE.test(email.value.trim()) ? '' : MSG.email),
+    setError(email, emailProblem(email.value)),
     setError(password, password.value.length >= MIN_PASSWORD ? '' : MSG.password)
   ].every(Boolean);
   if (!ok) return focusFirstError(linkForm);

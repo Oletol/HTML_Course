@@ -40,17 +40,19 @@ service cloud.firestore {
         && request.resource.data.group is string
         && groupOpen(request.resource.data.group);
 
-      // Обновление сводки: имя и группу студент сменить не может
-      allow update: if isOwner(uid)
+      // Обновление сводки: имя и группу студент сменить не может.
+      // Преподаватель пишет свободно – это нужно для объединения профилей
+      // одного студента, зарегистрировавшегося дважды.
+      allow update: if isAdmin() || (isOwner(uid)
         && request.resource.data.group == resource.data.group
-        && request.resource.data.displayName == resource.data.displayName;
+        && request.resource.data.displayName == resource.data.displayName);
 
       allow delete: if isAdmin();
 
       match /progress/{stepId} {
         allow read: if isOwner(uid) || isAdmin();
-        allow write: if isOwner(uid)
-          && (!('finalCode' in request.resource.data) || request.resource.data.finalCode.size() <= 20000);
+        allow write: if isAdmin() || (isOwner(uid)
+          && (!('finalCode' in request.resource.data) || request.resource.data.finalCode.size() <= 20000));
         allow delete: if isAdmin();
       }
 

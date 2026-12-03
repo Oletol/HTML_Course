@@ -13,12 +13,20 @@
    вместе с документом, поэтому они чистятся отдельно, пакетами.
    Учётная запись входа (Authentication) из браузера не удаляется –
    это делается в консоли Firebase, панель об этом напоминает.
+
+   Объединение профилей (карточка студента, «Объединить профили»):
+   студент, регистрировавшийся дважды – скажем, дома и в аудитории, –
+   получает два профиля с разными UID. Кнопка сводит их прогресс в один
+   и удаляет лишний. Для записи в чужие документы преподавателю нужны
+   правила из firebase/firestore.rules с isAdmin() в allow update и
+   allow write; без них объединение завершится ошибкой и ничего не
+   изменит, потому что лишний профиль удаляется последним.
    ================================================================== */
 
 import {
   auth, db,
   signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged, signOut,
-  doc, getDoc, collection, getDocs, query, where, onSnapshot, writeBatch
+  doc, getDoc, collection, getDocs, query, where, onSnapshot, writeBatch, serverTimestamp
 } from './firebase-init.js';
 import { flatSteps } from '../content/index.js';
 import { rich, toast, h } from './ui.js';
@@ -163,7 +171,7 @@ function sortValue(s, key) {
 function render() {
   const q = $('search').value.trim().toLowerCase();
   const list = students
-    .filter(s => !q || (s.displayName || '').toLowerCase().includes(q))
+    .filter(s => !q || (s.displayName || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q))
     .sort((a, b) => {
       const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
       return (x > y ? 1 : x < y ? -1 : 0) * sortDir;
@@ -182,7 +190,11 @@ function render() {
     const live = last && now - last.getTime() < ACTIVE_MS;
     const pct = Math.round(((s.completedSteps || 0) / TOTAL) * 100);
     return h('tr', {},
-      h('th', { scope: 'row' }, h('button', { type: 'button', class: 'student-link', onclick: () => openStudent(s) }, s.displayName || 'Без имени')),
+      h('th', { scope: 'row' },
+        h('button', { type: 'button', class: 'student-link', onclick: () => openStudent(s) }, s.displayName || 'Без имени'),
+        /* Профиль без email: студент не войдёт с другого устройства и не восстановит пароль */
+        s.email ? null : h('span', { class: 'badge badge--warn',
+          title: 'Email к профилю не привязан: вход только в том браузере, где студент начал, пароль восстановить нельзя' }, 'без email')),
       h('td', {}, h('span', { class: 'mini-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` })), `${s.completedSteps || 0} из ${TOTAL}`),
       h('td', {}, stepTitle(s.currentStep)),
       h('td', { class: 'num' }, duration(s.totalActiveSec)),
@@ -229,12 +241,71 @@ async function openStudent(s) {
     h('p', { class: 'dialog__eyebrow' }, `Группа ${s.group}`),
     h('h2', { class: 'dialog__title', id: 'studentTitle' }, s.displayName || 'Без имени'),
     h('p', {}, `Пройдено ${s.completedSteps || 0} из ${TOTAL}. Время ${duration(s.totalActiveSec)}. Последняя активность: ${when(toDate(s.lastSeenAt))}.`),
+    /* Вход студента: по нему видно, сможет ли он войти с другого устройства и восстановить пароль */
+    h('p', { class: s.email ? null : 'dialog__warn' }, s.email
+      ? `Вход: ${s.email}. Пароль студент меняет сам кнопкой «Забыли пароль?» на странице входа.`
+      : 'Email к профилю не привязан: студент войдёт только в том браузере, где начал, и пароль восстановить не сможет. Попросите его открыть страницу входа на том же устройстве и задать email с паролем в блоке «Вход с других устройств».'),
     h('p', {}, 'Загрузка…'));
   const foot = h('div', { class: 'dialog__foot' });
   /* Обычный подвал: «Закрыть» и «Удалить студента» */
   const footDefault = () => foot.replaceChildren(
     h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Закрыть'),
+    h('button', { class: 'btn btn--quiet', type: 'button', onclick: footMerge }, 'Объединить профили'),
     h('button', { class: 'btn btn--danger-quiet dialog__foot-end', type: 'button', onclick: footConfirm }, 'Удалить студента'));
+
+  /* Присоединить к этому профилю другой профиль того же студента */
+  function footMerge() {
+    const others = students.filter(o => o.uid !== s.uid)
+      .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || '', 'ru'));
+    if (!others.length) {
+      foot.replaceChildren(
+        h('p', { class: 'dialog__warn' }, 'В этой группе больше нет профилей. Если второй профиль студента записан в другую группу, сначала выберите её в списке групп.'),
+        h('button', { class: 'btn', type: 'button', onclick: footDefault }, 'Назад'));
+      return;
+    }
+    const select = h('select', { class: 'field__input' },
+      h('option', { value: '' }, 'Какой профиль присоединить'),
+      ...others.map(o => h('option', { value: o.uid },
+        `${o.displayName || 'Без имени'} – ${o.completedSteps || 0} из ${TOTAL}, ${o.email || 'без email'}`)));
+    const msg = h('p', { class: 'dialog__warn', role: 'status' });
+    const go = h('button', { class: 'btn btn--primary', type: 'button', disabled: true }, 'Объединить');
+    const chosen = () => others.find(o => o.uid === select.value) || null;
+
+    select.addEventListener('change', () => {
+      const from = chosen();
+      if (!from) { msg.textContent = ''; go.disabled = true; return; }
+      /* Вход нельзя потерять: профиль с email должен оставаться, а не присоединяться */
+      if (from.email && !s.email) {
+        msg.textContent = `У профиля «${from.displayName || 'Без имени'}» есть вход по ${from.email}, а у этого входа нет. Объединять надо в обратную сторону, иначе студент останется без входа: закройте карточку, откройте «${from.displayName || 'Без имени'}» и присоедините к нему этот профиль.`;
+        go.disabled = true;
+        return;
+      }
+      msg.textContent = `Шаги профиля «${from.displayName || 'Без имени'}» (${from.completedSteps || 0} из ${TOTAL}) перейдут в «${s.displayName || 'Без имени'}»: счётчики сложатся, у каждого шага останется лучший статус. Профиль «${from.displayName || 'Без имени'}» будет удалён, отменить это нельзя.`
+        + (from.email ? ` Вход по ${from.email} перестанет работать – удалите эту учётную запись в консоли Firebase, Authentication, вкладка Users.` : '')
+        + (s.email ? '' : ' Ни к одному профилю не привязан email: после объединения попросите студента задать его на том устройстве, где он занимается.');
+      go.disabled = false;
+    });
+
+    go.addEventListener('click', async () => {
+      const from = chosen();
+      if (!from) return;
+      go.disabled = select.disabled = true;
+      go.textContent = 'Объединяю…';
+      try {
+        const res = await mergeStudents(s, from);
+        dlg.close();
+        toast(`Профили объединены: в «${s.displayName || 'Без имени'}» теперь ${res.completed} из ${TOTAL} пройденных шагов.`, 7000);
+      } catch (err) {
+        console.warn(err);
+        msg.textContent = `Не удалось объединить: ${err.code || err.message}. Если это отказ базы, опубликуйте правила из firebase/firestore.rules – преподавателю нужно право записи. Прогресс обоих профилей на месте.`;
+        go.disabled = select.disabled = false;
+        go.textContent = 'Объединить';
+      }
+    });
+
+    foot.replaceChildren(msg, select, go, h('button', { class: 'btn', type: 'button', onclick: footDefault }, 'Отмена'));
+    select.focus();
+  }
   /* Подтверждение прямо в подвале, без системного окна */
   function footConfirm() {
     const yes = h('button', { class: 'btn btn--danger', type: 'button' }, 'Да, удалить');
@@ -305,6 +376,93 @@ async function openStudent(s) {
       : h('p', {}, 'Студент ещё не начал ни одного шага.'),
     h('div', { id: 'codeSlot' })
   );
+}
+
+/* ---------- Объединение двух профилей одного студента ---------- */
+/* Как сводятся шаги: счётчики складываются, лучшие значения берутся по
+   максимуму, статус шага – самый высокий из двух, а код, ссылки и
+   автопроверка – из того профиля, где статус выше. */
+const SUM_KEYS = ['activeSec', 'checkAttempts', 'failedAttempts', 'pasteBlocked', 'copyBlocked',
+  'solutionInserted', 'quizAttempts', 'autoCheckRuns'];
+const MAX_KEYS = ['quizBestScore', 'hintLevelMax'];
+const EARLIEST_KEYS = ['createdAt', 'startedAt', 'completedAt'];
+const LATEST_KEYS = ['lastActivityAt', 'lastQuizAt', 'linksSavedAt'];
+const RANK = { in_progress: 1, practice_done: 2, completed: 3 };
+
+function mergeStep(keep, add) {
+  if (!add) return { ...keep };
+  if (!keep) return { ...add };
+  /* Основа – шаг с более высоким статусом: из него код, ссылки, автопроверка */
+  const [top, low] = (RANK[add.status] || 0) > (RANK[keep.status] || 0) ? [add, keep] : [keep, add];
+  const out = { ...low, ...top };
+  SUM_KEYS.forEach(k => {
+    const sum = (Number(keep[k]) || 0) + (Number(add[k]) || 0);
+    if (sum) out[k] = sum;
+  });
+  MAX_KEYS.forEach(k => {
+    const vals = [keep[k], add[k]].filter(v => Number.isFinite(v));
+    if (vals.length) out[k] = Math.max(...vals);
+  });
+  EARLIEST_KEYS.forEach(k => {
+    const vals = [keep[k], add[k]].filter(Boolean).map(String).sort();
+    if (vals.length) out[k] = vals[0];
+  });
+  LATEST_KEYS.forEach(k => {
+    const vals = [keep[k], add[k]].filter(Boolean).map(String).sort();
+    if (vals.length) out[k] = vals[vals.length - 1];
+  });
+  out.solutionUsed = !!(keep.solutionUsed || add.solutionUsed);
+  const failed = { ...(keep.failedChecks || {}) };
+  Object.entries(add.failedChecks || {}).forEach(([k, v]) => { failed[k] = (failed[k] || 0) + v; });
+  if (Object.keys(failed).length) out.failedChecks = failed;
+  delete out.updatedAt;
+  return out;
+}
+
+/* Порядок важен: сначала пишем объединённый прогресс, затем сводку,
+   затем перечитываем записанное и только после этого удаляем лишний
+   профиль. Если на любом шаге база откажет, оба профиля останутся целы. */
+async function mergeStudents(keep, drop) {
+  const [keepProg, dropProg] = await Promise.all([loadProgress(keep.uid), loadProgress(drop.uid)]);
+  const ids = [...new Set([...Object.keys(keepProg), ...Object.keys(dropProg)])];
+  const merged = {};
+  ids.forEach(id => { merged[id] = mergeStep(keepProg[id], dropProg[id]); });
+
+  for (let i = 0; i < ids.length; i += 450) {
+    const batch = writeBatch(db);
+    ids.slice(i, i + 450).forEach(id => batch.set(doc(db, 'students', keep.uid, 'progress', id),
+      { ...merged[id], group: keep.group, updatedAt: serverTimestamp() }));
+    await batch.commit();
+  }
+
+  /* Сводка считается по тем же правилам, что и в песочнице */
+  const all = Object.values(merged);
+  const sum = k => all.reduce((a, p) => a + (Number(p[k]) || 0), 0);
+  const fresher = (toDate(drop.lastSeenAt)?.getTime() || 0) > (toDate(keep.lastSeenAt)?.getTime() || 0) ? drop : keep;
+  const summary = {
+    completedSteps: all.filter(p => p.status === 'completed').length,
+    totalActiveSec: sum('activeSec'),
+    totalAttempts: sum('checkAttempts'),
+    totalFailed: sum('failedAttempts'),
+    pasteBlocked: sum('pasteBlocked'),
+    copyBlocked: sum('copyBlocked'),
+    solutionUsed: all.filter(p => p.solutionUsed).length,
+    currentStep: fresher.currentStep || keep.currentStep || null,
+    lastSeenAt: fresher.lastSeenAt || null
+  };
+  /* Email не переносим: учётная запись входа принадлежит удаляемому UID,
+     и чужой адрес в профиле обещал бы вход, которого нет. */
+  const sumBatch = writeBatch(db);
+  sumBatch.set(doc(db, 'students', keep.uid), summary, { merge: true });
+  await sumBatch.commit();
+
+  const written = await loadProgress(keep.uid);
+  if (Object.keys(written).length < ids.length) {
+    throw new Error('прогресс скопирован не полностью, лишний профиль оставлен');
+  }
+  await deleteStudent(drop.uid);
+  if (stepsData) stepsData[keep.uid] = written;
+  return { steps: ids.length, completed: summary.completedSteps };
 }
 
 /* Удалить студента: сначала вложенные коллекции, затем документ.
@@ -388,14 +546,14 @@ $('btnCsv').addEventListener('click', async () => {
     await Promise.all(students.map(async s => { stepsData[s.uid] = await loadProgress(s.uid); }));
     renderSteps();
   }
-  const head = ['Студент', 'Группа', 'Шаг', 'Название шага', 'Статус', 'Время, мин', 'Проверок', 'Ошибок',
+  const head = ['Студент', 'Email', 'Группа', 'Шаг', 'Название шага', 'Статус', 'Время, мин', 'Проверок', 'Ошибок',
     'Лучший результат теста, %', 'Попыток теста', 'Решение вставлено', 'Попытки вставки', 'Попытки копирования', 'Уровень подсказки',
     'Сайт', 'Репозиторий', 'Автопроверка'];
   const lines = [head];
   students.forEach(s => steps.filter(st => st.ready).forEach(st => {
     const p = stepsData[s.uid]?.[st.id];
     if (!p) return;
-    lines.push([s.displayName, s.group, st.n, st.title, p.status, Math.round((p.activeSec || 0) / 60),
+    lines.push([s.displayName, s.email || '', s.group, st.n, st.title, p.status, Math.round((p.activeSec || 0) / 60),
       p.checkAttempts || 0, p.failedAttempts || 0, p.quizBestScore != null ? Math.round(p.quizBestScore * 100) : '',
       p.quizAttempts || 0, p.solutionUsed ? 'да' : 'нет', p.pasteBlocked || 0, p.copyBlocked || 0, p.hintLevelMax || 0,
       p.siteUrl || '', p.repoUrl || '', p.autoCheck ? `${p.autoCheck.passed} из ${p.autoCheck.total}` : '']);

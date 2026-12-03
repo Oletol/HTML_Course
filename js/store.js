@@ -80,9 +80,15 @@ function authError(err) {
     'auth/provider-already-linked': 'К этому профилю email уже привязан.',
     'auth/too-many-requests': 'Слишком много попыток. Подождите несколько минут и попробуйте снова.',
     'auth/network-request-failed': 'Нет связи с сервером. Проверьте интернет.',
-    'auth/operation-not-allowed': 'Вход по email выключен в настройках Firebase. Сообщите преподавателю.'
+    'auth/operation-not-allowed': 'Вход по email выключен в настройках Firebase. Сообщите преподавателю.',
+    'auth/user-disabled': 'Этот профиль отключён в настройках курса. Сообщите преподавателю.',
+    'auth/missing-email': 'Введите email.',
+    'auth/quota-exceeded': 'Письма со сменой пароля на сегодня закончились (суточный лимит Firebase). Сообщите преподавателю.',
+    'auth/unauthorized-continue-uri': 'Адрес курса не внесён в список разрешённых доменов Firebase. Сообщите преподавателю.',
+    'auth/expired-action-code': 'Ссылка из письма просрочена. Запросите новое письмо.',
+    'auth/invalid-action-code': 'Ссылка из письма уже использована или записана с ошибкой. Запросите новое письмо.'
   };
-  const e = new Error(map[err?.code] || 'Не удалось войти. Попробуйте ещё раз.');
+  const e = new Error(map[err?.code] || `Не получилось. Попробуйте ещё раз. Код ошибки: ${err?.code || 'нет'}.`);
   e.code = 'auth';
   e.authCode = err?.code;
   e.cause = err;
@@ -188,6 +194,22 @@ export const store = {
         throw authError(err);
       }
     }
+    /* Профиль уже есть – студент повторно прошёл «Я здесь впервые» с тем же
+       входом. Фамилию, имя и группу правила Firestore менять не дают, поэтому
+       оставляем записанное раньше и пускаем студента дальше, а не упираемся
+       в ошибку записи. Переименовать или перевести в другую группу может
+       преподаватель в консоли Firebase. */
+    const existing = await readProfile(user);
+    if (existing) {
+      try {
+        await setDoc(doc(db, 'students', user.uid),
+          { email, lastSeenAt: serverTimestamp() }, { merge: true });
+      } catch (err) {
+        console.warn('Email в профиле не обновлён', err);
+      }
+      profile = { ...existing, email, lastSeenAt: nowIso() };
+      return profile;
+    }
     try {
       await setDoc(doc(db, 'students', user.uid), data);
     } catch (err) {
@@ -235,9 +257,27 @@ export const store = {
   },
 
   async resetPassword(email) {
+    email = String(email).trim().toLowerCase();
+    /* Ссылка из письма открывает страницу Firebase, где студент задаёт новый
+       пароль. continueUrl добавляет на неё кнопку возврата на страницу входа
+       курса. Если домен курса не внесён в Firebase (Authentication, Settings,
+       Authorized domains), Firebase отклоняет continueUrl – тогда отправляем
+       письмо без него, чтобы смена пароля работала в любом случае. */
     try {
-      await sendPasswordResetEmail(auth, String(email).trim().toLowerCase());
+      await sendPasswordResetEmail(auth, email, {
+        url: new URL('index.html', location.href).href,
+        handleCodeInApp: false
+      });
     } catch (err) {
+      if (err?.code === 'auth/unauthorized-continue-uri' || err?.code === 'auth/invalid-continue-uri') {
+        console.warn('Домен курса не внесён в Authorized domains: письмо уйдёт без ссылки возврата', err);
+        try {
+          await sendPasswordResetEmail(auth, email);
+          return;
+        } catch (err2) {
+          throw authError(err2);
+        }
+      }
       throw authError(err);
     }
   },
