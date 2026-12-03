@@ -40,7 +40,7 @@ import { fluidRules } from './css-21.js';
 
 const px = (cs, name) => parseFloat(cs.getPropertyValue(name)) || 0;
 
-const pictureImg = m => m.q('main picture img');
+const pictureImg = m => m.q('main picture img') || m.q('picture img');
 
 function contentWidth(m, el) {
   const cs = m.cs(el);

@@ -85,7 +85,12 @@ const navList = m => { const nav = navOf(m); return nav ? nav.querySelector('ul,
 const navItems = m => { const list = navList(m); return list ? [...list.children] : []; };
 
 /* Рисунок с подписью и его части */
-const figureOf = m => m.qa('main figure').find(f => f.querySelector('figcaption')) || m.q('main figure');
+const figureOf = m => {
+  /* Сначала рисунок основной части, затем любой на странице: в модуле HTML
+     figure размечали до появления main, и в main он попал не у всех */
+  const all = [...m.qa('main figure'), ...m.qa('figure')];
+  return all.find(f => f.querySelector('figcaption')) || all[0] || null;
+};
 const captionOf = m => figureOf(m)?.querySelector('figcaption') || null;
 const imageOf = m => figureOf(m)?.querySelector('img, video, picture, iframe, svg') || null;
 

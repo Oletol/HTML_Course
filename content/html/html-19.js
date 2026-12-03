@@ -8,6 +8,7 @@
 export default {
   title: 'Свой сайт на чистом HTML',
   type: 'assignment',
+  siteCheck: 'html',
   points: 5,
 
   theory: `

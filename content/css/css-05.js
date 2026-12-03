@@ -424,7 +424,9 @@ export default {
           r.decls.some(d => d.prop.toLowerCase() === 'max-width'));
         if (!ruled) return false;
         const m = await c.measure(1280);
-        const img = m.q('main img');
+        /* Иллюстрация основной части, а если её там нет – любая на странице:
+           страницы приходят из модуля HTML, где img размечали до появления main */
+        const img = m.q('main img') || m.q('img');
         if (!img) return false;
         const cs = m.cs(img);
         return cs.display === 'block' && cs.maxWidth !== 'none';

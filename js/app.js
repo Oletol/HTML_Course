@@ -26,6 +26,7 @@ import { createTracker } from './tracker.js';
 import { rich, paragraphs, toast, h } from './ui.js';
 import { FALLBACK_START } from '../content/html/shared.js';
 import { checkSite } from './sitecheck.js';
+import { checkCssSite } from './sitecheck-css.js';
 import { analyzeCss, parseCss } from './cssvalidator.js';
 import { BASE_PAGE } from '../content/css/base-page.js';
 
@@ -655,6 +656,7 @@ async function runQuiz() {
 /* ==================================================================
    Итоговая работа
    ================================================================== */
+const SITE_CHECKS = { html: checkSite, css: checkCssSite };
 const SITE_RE = /^https:\/\/[a-z0-9-]+\.github\.io(\/[^\s]*)?$/i;
 const REPO_RE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/i;
 
@@ -733,7 +735,10 @@ function renderAssignment() {
     btnRun.textContent = 'Проверяю…';
     report.replaceChildren(h('p', {}, 'Загружаю страницы сайта…'));
     try {
-      const res = await checkSite(site);
+      /* Итоговая работа называет свою проверку: модуль HTML
+         проверяет сайт без таблицы стилей, модули CSS – оформление */
+      const run = SITE_CHECKS[def.siteCheck] || checkSite;
+      const res = await run(site);
       if (res.fatal) { report.replaceChildren(h('p', { class: 'assignment__fatal' }, res.fatal)); return; }
       const passed = res.items.filter(i => i.ok).length;
       report.replaceChildren(

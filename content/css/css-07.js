@@ -465,8 +465,11 @@ export default {
         const colors = tokenColors(c, m);
         const body = m.q('body');
         const h1 = m.q('h1');
+        /* Ссылок в main может не быть: в модуле HTML их размечали до появления
+           main, и часть страниц держит их только в шапке и подвале.
+           Тогда красить нечего и условие по ссылкам выполнено само собой. */
         const links = m.qa('main a').filter(a => shown(m, a));
-        if (!body || !h1 || !links.length) return false;
+        if (!body || !h1) return false;
         const text = colorOf(m, body);
         const heading = colorOf(m, h1);
         if (!colors.has(heading) || heading === text || readable(m, h1) < AA) return false;

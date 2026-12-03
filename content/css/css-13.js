@@ -120,7 +120,10 @@ function shadowLayers(value) {
 /* ---------- Элементы страницы ---------- */
 
 /* Скруглённый контейнер медиа и его запасной вариант */
-const mediaBox = m => m.q('main figure') || m.q('main img');
+const mediaBox = m => m.q('main figure') || m.q('main img') || m.q('figure') || m.q('img');
+
+/* Селектор иллюстрации: в основной части, а если её там нет – на всей странице */
+const mediaSel = (m, tag) => (m.q(`main ${tag}`) ? `main ${tag}` : (m.q(tag) ? tag : null));
 
 /* Радиусы всех четырёх углов в пикселях */
 function radii(m, el) {
@@ -789,9 +792,10 @@ export default {
       test: async c => {
         const light = await c.measure(1280, { theme: 'light' });
         const dark = await c.measure(1280, { theme: 'dark' });
-        if (!light.q('main img')) return false;
-        const lf = (light.cs('main img')?.filter || 'none').trim();
-        const df = (dark.cs('main img')?.filter || 'none').trim();
+        const sel = mediaSel(light, 'img');
+        if (!sel) return false;
+        const lf = (light.cs(sel)?.filter || 'none').trim();
+        const df = (dark.cs(sel)?.filter || 'none').trim();
         return (!lf || lf === 'none') && Boolean(df) && df !== 'none';
       },
       where: c => cssLine(c, /filter/i) ?? cssLine(c, /prefers-color-scheme/i) ?? lastLine(c),
@@ -807,7 +811,8 @@ export default {
       test: async c => {
         const light = await c.measure(1280, { theme: 'light' });
         const dark = await c.measure(1280, { theme: 'dark' });
-        const sel = light.q('main figure') ? 'main figure' : 'main img';
+        const sel = mediaSel(light, 'figure') || mediaSel(light, 'img');
+        if (!sel) return false;
         const l = (light.cs(sel)?.boxShadow || '').trim();
         const d = (dark.cs(sel)?.boxShadow || '').trim();
         if (!l || l === 'none' || !d || d === 'none') return false;

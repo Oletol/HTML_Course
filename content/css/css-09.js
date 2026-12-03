@@ -431,17 +431,21 @@ export default {
       label: 'Ступени применены: `body` набран базовым размером, `h1`, `h2` и `h3` – разными ступенями шкалы',
       test: async c => {
         if (!sizeVarFor(c, /\bbody\b/i).length) return false;
-        const heads = [/\bh1\b/i, /\bh2\b/i, /\bh3\b/i].map(re => sizeVarFor(c, re));
+        const m = await c.measure(1280);
+        /* Уровни заголовков, которые на странице действительно есть: страницы
+           приходят из модуля HTML, и h3 дошёл до модуля CSS не у всех.
+           Требовать ступень для уровня, которого на странице нет, нельзя */
+        const levels = ['h1', 'h2', 'h3'].filter(t => m.q(t));
+        if (levels.length < 2) return false;
+        const heads = levels.map(t => sizeVarFor(c, new RegExp(`\\b${t}\\b`, 'i')));
         if (heads.some(list => !list.length)) return false;
         const names = heads.map(list => tokenName(list[list.length - 1].value));
-        if (new Set(names).size < 3) return false;
-        const m = await c.measure(1280);
-        const text = sizeOf(m, 'main p');
-        const h1 = sizeOf(m, 'h1');
-        const h2 = sizeOf(m, 'h2');
-        const h3 = sizeOf(m, 'h3');
-        if ([text, h1, h2, h3].some(v => v === null)) return false;
-        return h1 > h2 && h2 > h3 && h3 >= text && text >= 16;
+        if (new Set(names).size < levels.length) return false;
+        const text = sizeOf(m, 'main p') ?? sizeOf(m, 'p');
+        const sizes = levels.map(t => sizeOf(m, t));
+        if (text === null || sizes.some(v => v === null)) return false;
+        const descending = sizes.every((v, i) => i === 0 || sizes[i - 1] > v);
+        return descending && sizes[sizes.length - 1] >= text && text >= 16;
       },
       where: c => cssLine(c, /\bbody\s*\{/i) ?? cssLine(c, /\bh1\b/i) ?? lastLine(c),
       hints: [

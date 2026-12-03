@@ -52,7 +52,10 @@ function contentBox(m, el) {
    не меньше чем из трёх пунктов. Флекс-контейнер среди них
    выбирается первым: именно его и просили собрать. */
 function cardList(m) {
-  const lists = m.qa('main ol, main ul').filter(l => !l.closest('nav') && l.children.length >= 3);
+  /* Списки основной части, а следом любые списки страницы: в модуле HTML
+     ul и ol размечали до появления main */
+  const lists = [...m.qa('main ol, main ul'), ...m.qa('ol, ul')]
+    .filter(l => !l.closest('nav') && l.children.length >= 3);
   return lists.find(l => isFlex(m, l)) || lists[0] || null;
 }
 

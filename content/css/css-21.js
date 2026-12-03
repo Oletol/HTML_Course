@@ -43,11 +43,14 @@ const titleOf = m => m.q('header h1') || m.q('h1');
 const secondSection = m => m.qa('main > section')[1] || m.qa('main > *')[1] || null;
 
 /* Карточка рисунка */
-const figureOf = m => m.qa('main figure').find(f => f.querySelector('img, video, picture, svg')) ||
-  m.q('main figure');
+const figureOf = m => {
+  /* Сначала рисунок основной части, затем любой на странице */
+  const all = [...m.qa('main figure'), ...m.qa('figure')];
+  return all.find(f => f.querySelector('img, video, picture, svg')) || all[0] || null;
+};
 
 /* Встроенная страница */
-const frameOf = m => m.q('main iframe');
+const frameOf = m => m.q('main iframe') || m.q('iframe');
 
 /* Ширина области содержимого элемента */
 function contentWidth(m, el) {

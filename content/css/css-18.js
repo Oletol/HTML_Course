@@ -70,7 +70,12 @@ function atScroll(m, y, read) {
 const docTop = (m, el) => el.getBoundingClientRect().top + m.win.scrollY;
 
 /* Рисунок с подписью и его части */
-const figureOf = m => m.qa('main figure').find(f => f.querySelector('figcaption')) || null;
+const figureOf = m => {
+  /* Сначала рисунок основной части, затем любой на странице: в модуле HTML
+     figure размечали до появления main, и в main он попал не у всех */
+  const all = [...m.qa('main figure'), ...m.qa('figure')];
+  return all.find(f => f.querySelector('figcaption')) || all[0] || null;
+};
 const captionOf = m => figureOf(m)?.querySelector('figcaption') || null;
 const imageOf = m => figureOf(m)?.querySelector('img, video, picture, svg') || null;
 
