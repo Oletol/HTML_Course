@@ -175,6 +175,17 @@ const UNITLESS = new Set(['line-height', 'font-weight', 'opacity', 'z-index', 'f
   'grid-column-start', 'grid-column-end', 'counter-increment', 'counter-reset', 'initial-letter']);
 const PSEUDO_ELEMENTS = /::?(before|after|placeholder|marker|selection|first-line|first-letter|backdrop|file-selector-button|cue|part\([^)]*\)|slotted\([^)]*\))/gi;
 
+/* Новые возможности, которые курс использует в правильных решениях. Старый
+   браузер их не знает, и CSS.supports отвечает «нет» на верную запись: такую
+   запись нельзя считать опечаткой, иначе студент застрянет на требовании
+   «нет синтаксических ошибок» из-за своего браузера, а не из-за кода. */
+const MODERN_PROPS = new Set(['text-wrap', 'text-wrap-style', 'text-wrap-mode', 'container', 'container-type', 'container-name',
+  'field-sizing', 'interpolate-size', 'accent-color', 'color-scheme', 'scrollbar-gutter', 'view-transition-name',
+  'anchor-name', 'position-anchor', 'animation-timeline', 'text-box', 'text-box-trim', 'text-box-edge', 'aspect-ratio',
+  'inset', 'inset-inline', 'inset-block', 'translate', 'rotate', 'scale', 'overflow-anchor', 'content-visibility']);
+const MODERN_VALUE = /\b(color-mix|light-dark|oklch|oklab)\(|\d(cqi|cqb|cqw|cqh|cqmin|cqmax|dvb|dvi|dvh|dvw|svb|svi|svh|svw|lvb|lvi|lvh|lvw)\b|\b(subgrid|balance|pretty)\b|\b(round|mod|abs|sign)\(/i;
+const MODERN_SELECTOR = /:(has|user-valid|user-invalid|modal|popover-open)\b/i;
+
 const insideKeyframes = node => { for (let n = node; n; n = n.parent) if (/^@(-webkit-)?keyframes\b/i.test(n.prelude || '')) return true; return false; };
 const insideDescriptors = node => { for (let n = node; n; n = n.parent) if (DESCRIPTOR_BLOCKS.test(n.prelude || '')) return true; return false; };
 
@@ -206,6 +217,7 @@ export function diagnoseCss(text) {
           const test = sel.replace(PSEUDO_ELEMENTS, '').trim() || '*';
           let ok = true;
           try { ok = CSS.supports(`selector(${test})`); } catch { ok = false; }
+          if (!ok && MODERN_SELECTOR.test(sel)) ok = true;
           if (!ok) add(ch.line, `Селектор \`${sel}\` записан с ошибкой или не поддерживается.`);
         }
       }
@@ -225,6 +237,7 @@ export function diagnoseCss(text) {
     }
     if (/\s/.test(d.prop)) { add(d.line, `Свойство записано с пробелом: \`${d.prop}\`.`); return; }
     if (!CSS.supports(prop, 'inherit')) {
+      if (MODERN_PROPS.has(prop)) return;
       const guess = closest(prop, knownProps());
       add(d.line, guess ? `Свойства \`${d.prop}\` нет. Может быть, \`${guess}\`?` : `Свойство \`${d.prop}\` не распознано.`);
       return;
@@ -232,6 +245,7 @@ export function diagnoseCss(text) {
     if (!d.value) { add(d.line, `У свойства \`${d.prop}\` нет значения.`); return; }
     if (/\b(var|env|attr)\(/i.test(d.value)) return;
     if (CSS.supports(prop, d.value)) return;
+    if (MODERN_VALUE.test(d.value) || MODERN_SELECTOR.test(d.value)) return;
     if (/^-?\d*\.?\d+$/.test(d.value) && Number(d.value) !== 0 && !UNITLESS.has(prop)) {
       add(d.line, `Число без единицы измерения: \`${d.prop}: ${d.value}\`. Добавьте единицу, например \`${d.value}px\` или \`${d.value}rem\`.`);
       return;
@@ -291,7 +305,11 @@ function createMeasurer(html, css, settings) {
 export async function analyzeCss({ html, css, checks, settings = {} }) {
   const parsed = parseCss(css);
   const htmlCtx = makeContext(html);
-  const measure = createMeasurer(html, css, { theme: settings.theme, motion: settings.motion, dir: settings.dir });
+  /* Переключатели окна результата (тема, анимация, направление письма) и настройки
+     системы студента на проверку не влияют: иначе верный код не проходил бы у тех,
+     кто включил «уменьшить движение» или правое направление письма. Требования,
+     которым нужен особый режим, просят его сами: ctx.measure(ширина, { motion: 'reduce' }). */
+  const measure = createMeasurer(html, css, { motion: 'normal' });
   const cssCtx = {
     ...parsed,
     lineOf: re => { const m = parsed.clean.match(re); return m ? lineAt(parsed.clean, m.index) : null; }

@@ -30,7 +30,12 @@ import { checkCssSite } from './sitecheck-css.js';
 import { analyzeCss, parseCss } from './cssvalidator.js';
 import { BASE_PAGE } from '../content/css/base-page.js';
 
+/* Предел для HTML совпадает с правилом Firestore (finalCode не длиннее 20000).
+   Таблица стилей к середине модуля CSS вырастает за 20000 знаков: обрезанная,
+   она оставляла следующему шагу код с незакрытыми скобками, поэтому для неё
+   предел шире (правила Firestore длину finalCss не ограничивают). */
 const MAX_CODE = 20000;
+const MAX_CSS = 200000;
 
 /* Правильный код после N неудачных проверок.
    'auto'   – вставляется сам (свой вариант студент может вернуть кнопкой);
@@ -45,6 +50,12 @@ const SOLUTION_MODE = 'auto';
      и тот не проходит: ошибка тогда в самом шаге, а не у студента.
    В статистике такой шаг помечен полем checkSkipped. */
 const SKIP_AFTER = 10;
+/* Мягкий пропуск: если код в целом верный (выполнено не меньше MOSTLY_OK
+   требований), шаг засчитывается уже после SOFT_SKIP_AFTER неудачных проверок. */
+const SOFT_SKIP_AFTER = 3;
+const MOSTLY_OK = 0.65;
+/* Тест засчитывается после стольких неудачных попыток подряд */
+const QUIZ_SKIP_AFTER = 3;
 const STATUS_RANK = { in_progress: 1, practice_done: 2, completed: 3 };
 
 /* ---------- Профиль ---------- */
@@ -480,6 +491,28 @@ async function goTo(index) {
   tracker.start(meta.id);
   renderButtons();
   renderProgress();
+  if (multi) warnOldBrowser();
+}
+
+/* Правильные решения модулей CSS используют новые возможности. Если браузер их
+   не знает, часть проверок не сработает, как бы ни был написан код: студент
+   должен узнать причину сразу, а не после десятка попыток. Предупреждение
+   показывается один раз за сеанс. */
+let oldBrowserWarned = false;
+function warnOldBrowser() {
+  if (oldBrowserWarned) return;
+  const need = [
+    ['селектор :has()', () => CSS.supports('selector(:has(a))')],
+    ['контейнерные запросы и единицы cqi', () => CSS.supports('width: 1cqi')],
+    ['функция color-mix()', () => CSS.supports('color: color-mix(in oklab, red, blue)')],
+    ['единицы dvb', () => CSS.supports('min-block-size: 100dvb')],
+    ['text-wrap: balance', () => CSS.supports('text-wrap: balance')]
+  ];
+  const missing = need.filter(([, test]) => { try { return !test(); } catch { return true; } }).map(([name]) => name);
+  if (!missing.length) return;
+  oldBrowserWarned = true;
+  toast(`Ваш браузер не поддерживает: ${missing.join(', ')}. Часть проверок CSS в нём не сработает. Обновите браузер или откройте курс в свежем Chrome, Edge или Safari.`, 15000);
+  store.logEvent('old_browser', current.meta.id, { missing });
 }
 
 /* ---------- Проверка ---------- */
@@ -505,31 +538,36 @@ async function check() {
      или проверяет вставленное решение, которое само не проходит */
   const failsNow = (progress[meta.id]?.failedAttempts || 0) + (passed ? 0 : 1);
   const insertedUnchanged = current.solutionCode != null && sameCode(code, current.solutionCode);
-  const skipped = !passed && def.checks.length > 0 && (failsNow >= SKIP_AFTER || insertedUnchanged);
+  const okShare = results.length ? (results.length - failed.length) / results.length : 0;
+  const mostlyOk = failsNow >= SOFT_SKIP_AFTER && okShare >= MOSTLY_OK;
+  const skipped = !passed && def.checks.length > 0 && (failsNow >= SKIP_AFTER || insertedUnchanged || mostlyOk);
+  const skipReason = failsNow >= SKIP_AFTER ? 'attempts' : insertedUnchanged ? 'solution' : 'mostly';
 
   const patch = {
     inc: { checkAttempts: 1, failedAttempts: passed ? 0 : 1 },
     set: { lastCheckAt: new Date().toISOString() }
   };
   if (failed.length) patch.incMap = { failedChecks: Object.fromEntries(failed.map(id => [id, 1])) };
-  if (skipped) patch.set.checkSkipped = true;
+  if (skipped) { patch.set.checkSkipped = true; patch.set.checkSkipReason = skipReason; }
   if (passed || skipped) {
     if (multi) {
       patch.set.finalCode = code.html.slice(0, MAX_CODE);
-      patch.set.finalCss = code.css.slice(0, MAX_CODE);
+      patch.set.finalCss = code.css.slice(0, MAX_CSS);
     } else {
       patch.set.finalCode = code.slice(0, MAX_CODE);
     }
     if ((STATUS_RANK[progress[meta.id]?.status] || 0) < 2) patch.set.status = 'practice_done';
   }
   progress[meta.id] = await store.updateStep(meta.id, patch);
-  store.logEvent(passed ? 'check_pass' : skipped ? 'check_skip' : 'check_fail', meta.id, { failed, typos: diagnostics.length });
+  store.logEvent(passed ? 'check_pass' : skipped ? 'check_skip' : 'check_fail', meta.id, { failed, typos: diagnostics.length, ...(skipped ? { reason: skipReason } : {}) });
 
   if (passed || skipped) {
     clearFeedback();
     if (skipped) {
       const rest = failed.length;
-      const msg = `Шаг засчитан, хотя ${rest} ${plural(rest, 'требование не выполнено', 'требования не выполнены', 'требований не выполнено')}. Переходите к тесту; к этому заданию можно вернуться позже.`;
+      const msg = skipReason === 'mostly'
+        ? `Код в целом верный (выполнено ${results.length - rest} из ${results.length}), шаг засчитан. Переходите к тесту; к заданию можно вернуться позже.`
+        : `Шаг засчитан, хотя ${rest} ${plural(rest, 'требование не выполнено', 'требования не выполнены', 'требований не выполнено')}. Переходите к тесту; к этому заданию можно вернуться позже.`;
       setStatus(msg, 'ok');
       toast(msg, 6000);
     } else {
@@ -581,10 +619,56 @@ async function check() {
 }
 
 /* Вставить правильный код и показать, чем он отличается от варианта студента */
+/* Невыполненные требования для кода; null – проверить не удалось */
+async function failedFor(code) {
+  try {
+    const res = multi
+      ? await analyzeCss({ html: code.html, css: code.css, checks: current.def.checks, settings: previewSettings() })
+      : analyze(code, current.def.checks);
+    return res.results.filter(r => !r.ok).map(r => r.id);
+  } catch { return null; }
+}
+
+/* Решение «с нуля» для CSS: решения всех шагов по порядку на разметке студента.
+   Нужно, когда решение, построенное на коде студента, само не проходит
+   (удалены токены или правила прежних шагов). Таблица стилей студента
+   в этом случае заменяется, поэтому вариант используется только как запасной. */
+async function chainSolution(ownCode) {
+  const list = steps.slice(0, current.index + 1).filter(s => s.file?.startsWith('css/') && s.type !== 'assignment');
+  let code = { html: ownCode.html, css: '' };
+  for (const s of list) {
+    const def = s.id === current.meta.id ? current.def : (await import(new URL(`../content/${s.file}`, import.meta.url))).default;
+    if (typeof def.solution !== 'function') continue;
+    code = def.solution({ html: makeContext(code.html), css: parseCss(code.css) });
+  }
+  return code;
+}
+
 async function insertSolution(ownCode) {
   const { meta } = current;
-  const solution = solutionFor(ownCode);
+  let solution = solutionFor(ownCode);
   if (!solution) return;
+  setStatus('Готовлю правильный код…');
+
+  /* Контроль: вставленное решение обязано проходить проверки шага.
+     Если нет – собираем решение с нуля; если и оно не проходит, это ошибка
+     в самом шаге, событие видно в статистике. */
+  let bad = await failedFor(solution);
+  if (bad?.length && multi) {
+    try {
+      const rebuilt = await chainSolution(ownCode);
+      const rebuiltBad = await failedFor(rebuilt);
+      if (rebuiltBad && rebuiltBad.length < bad.length) {
+        store.logEvent('solution_rebuilt', meta.id, { before: bad, after: rebuiltBad });
+        solution = rebuilt;
+        bad = rebuiltBad;
+      }
+    } catch { /* запасной вариант не обязателен */ }
+  }
+  if (bad?.length) {
+    console.warn(`Решение шага ${meta.id} не проходит проверки:`, bad);
+    store.logEvent('solution_failed', meta.id, { failed: bad, code: (multi ? solution.html : solution).slice(0, 5000) });
+  }
 
   current.ownCode = ownCode;
   current.solutionShown = true;
@@ -618,19 +702,6 @@ async function insertSolution(ownCode) {
   });
   const ownText = multi ? `${ownCode.html}\n/* style.css */\n${ownCode.css}` : ownCode;
   store.logEvent('solution_inserted', meta.id, { ownCode: ownText.slice(0, 5000), changedLines: changes.map(c => `${c.file}:${c.line}`) });
-
-  /* Контроль: вставленное решение обязано проходить проверки шага.
-     Если нет – это ошибка в solution шага; событие видно в статистике. */
-  try {
-    const res = multi
-      ? await analyzeCss({ html: solution.html, css: solution.css, checks: current.def.checks, settings: previewSettings() })
-      : analyze(solution, current.def.checks);
-    const bad = res.results.filter(r => !r.ok).map(r => r.id);
-    if (bad.length) {
-      console.warn(`Решение шага ${meta.id} не проходит проверки:`, bad);
-      store.logEvent('solution_failed', meta.id, { failed: bad, code: (multi ? solution.html : solution).slice(0, 5000) });
-    }
-  } catch { /* контроль не должен мешать студенту */ }
 }
 
 function restoreOwnCode() {
@@ -655,22 +726,28 @@ function plural(n, one, few, many) {
 async function runQuiz() {
   const { meta, def } = current;
   const n = nextIndex();
+  /* Если шаг ещё не пройден, все прежние попытки теста были неудачными */
+  const failedBefore = isDone(meta.id) ? 0 : (progress[meta.id]?.quizAttempts || 0);
   const { passed, next } = await openQuiz(els.quiz, {
+    failedBefore,
+    skipAfter: QUIZ_SKIP_AFTER,
     stepTitle: meta.title,
     questions: def.quiz,
     passScore: def.passScore ?? 0.8,
     hasNext: n >= 0 && steps[n].ready,
-    onAttempt: async ({ score, answers, passed: ok, correct, total }) => {
+    onAttempt: async ({ score, answers, passed: ok, correct, total, skipped }) => {
       const patch = {
         inc: { quizAttempts: 1 },
         max: { quizBestScore: score },
         set: { quizAnswers: answers, lastQuizAt: new Date().toISOString() }
       };
       const wasDone = isDone(meta.id);
-      if (ok && !wasDone) Object.assign(patch.set, { status: 'completed', completedAt: new Date().toISOString() });
+      const done = ok || skipped;
+      if (skipped && !ok) patch.set.quizSkipped = true;
+      if (done && !wasDone) Object.assign(patch.set, { status: 'completed', completedAt: new Date().toISOString() });
       progress[meta.id] = await store.updateStep(meta.id, patch);
-      store.logEvent('quiz_submit', meta.id, { score, correct, total });
-      if (ok && !wasDone) {
+      store.logEvent(skipped && !ok ? 'quiz_skip' : 'quiz_submit', meta.id, { score, correct, total });
+      if (done && !wasDone) {
         store.logEvent('step_complete', meta.id);
         tracker.flush();
         renderProgress();

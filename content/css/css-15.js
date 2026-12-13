@@ -71,8 +71,8 @@ function rowsOf(items) {
   for (const el of items) {
     const r = el.getBoundingClientRect();
     const row = rows.find(x => Math.abs(x.top - r.top) <= 3);
-    if (row) { row.items.push(r); row.bottom = Math.max(row.bottom, r.bottom); }
-    else rows.push({ top: r.top, bottom: r.bottom, items: [r] });
+    if (row) { row.items.push(r); row.els.push(el); row.bottom = Math.max(row.bottom, r.bottom); }
+    else rows.push({ top: r.top, bottom: r.bottom, items: [r], els: [el] });
   }
   return rows.sort((a, b) => a.top - b.top);
 }
@@ -327,8 +327,13 @@ export default {
 
         const gap = px(m.cs(list), 'row-gap');
         if (gap < 4) return false;
+        /* Внешние отступы карточек (например, интервал между пунктами списка из
+           прежнего шага) тоже раздвигают строки: к промежутку прибавляется
+           нижний отступ верхней строки и верхний отступ нижней */
+        const edge = (row, name) => Math.max(0, ...row.els.map(el => px(m.cs(el), name)));
         for (let i = 1; i < rows.length; i++) {
-          if (Math.abs((rows[i].top - rows[i - 1].bottom) - gap) > 1.5) return false;
+          const expected = gap + edge(rows[i - 1], 'margin-bottom') + edge(rows[i], 'margin-top');
+          if (Math.abs((rows[i].top - rows[i - 1].bottom) - expected) > 1.5) return false;
         }
         return true;
       },

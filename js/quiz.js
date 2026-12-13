@@ -23,10 +23,11 @@ function shuffled(n) {
   return a;
 }
 
-export function openQuiz(dialog, { stepTitle, questions, passScore = 0.8, onAttempt, hasNext = true }) {
+export function openQuiz(dialog, { stepTitle, questions, passScore = 0.8, onAttempt, hasNext = true, failedBefore = 0, skipAfter = Infinity }) {
   return new Promise(resolve => {
     let passed = false;
     let next = false;
+    let failedNow = 0;
 
     const body = h('div', { class: 'dialog__body' });
     const result = h('p', { class: 'dialog__result', role: 'status', 'aria-live': 'polite' });
@@ -97,18 +98,24 @@ export function openQuiz(dialog, { stepTitle, questions, passScore = 0.8, onAtte
 
       const total = questions.length;
       const score = correct / total;
-      passed = passed || score >= passScore;
       const thisPassed = score >= passScore;
-      onAttempt?.({ score, correct, total, answers, passed: thisPassed });
+      if (!thisPassed) failedNow++;
+      /* После skipAfter неудачных попыток шаг засчитывается, чтобы студент не застрял */
+      const skipped = !thisPassed && failedBefore + failedNow >= skipAfter;
+      passed = passed || thisPassed || skipped;
+      onAttempt?.({ score, correct, total, answers, passed: thisPassed, skipped });
 
-      result.dataset.tone = thisPassed ? 'ok' : 'fail';
+      const letGo = thisPassed || skipped;
+      result.dataset.tone = letGo ? 'ok' : 'fail';
       result.textContent = thisPassed
         ? `Верно ${correct} из ${total}. Шаг пройден.`
-        : `Верно ${correct} из ${total}. Прочитайте пояснения и попробуйте ещё раз.`;
+        : skipped
+          ? `Верно ${correct} из ${total}. Шаг засчитан, можно идти дальше. Прочитайте пояснения: к тесту можно вернуться позже.`
+          : `Верно ${correct} из ${total}. Прочитайте пояснения и попробуйте ещё раз.`;
       btnSubmit.hidden = true;
       btnRetry.hidden = thisPassed;
-      btnNext.hidden = !thisPassed;
-      (thisPassed ? btnNext : btnRetry).focus();
+      btnNext.hidden = !letGo;
+      (letGo ? btnNext : btnRetry).focus();
     }
 
     btnSubmit.addEventListener('click', submit);

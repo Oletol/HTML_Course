@@ -35,7 +35,7 @@ function indent(html, pad) {
   return html.split('\n').map((l, i) => (i === 0 ? pad + l.trimStart() : (l.trim() ? extra + l : l))).join('\n');
 }
 
-export default {
+const step = {
   title: 'Семантические блоки',
 
   theory: `
@@ -198,9 +198,20 @@ export default {
 
   /* Правильный вариант: содержимое студента раскладывается по областям */
   solution: c0 => {
+    /* Страница уже собрана верно (повторная вставка решения): ничего не меняем */
+    if (step.checks.every(ch => { try { return ch.test(c0); } catch { return false; } })) return c0.raw;
+
     const c = baseFor(c0, prevStep, makeContext);
     const body = c.doc.body;
-    const nodes = [...body.children];
+    /* Прежние попытки студента: header, main, section и footer разворачиваем
+       в плоский список, nav собирается заново из заголовков разделов */
+    const flat = [];
+    const unwrap = el => {
+      if (['HEADER', 'MAIN', 'SECTION', 'FOOTER'].includes(el.tagName)) [...el.children].forEach(unwrap);
+      else if (el.tagName !== 'NAV') flat.push(el);
+    };
+    [...body.children].forEach(unwrap);
+    const nodes = flat;
     const h1 = body.querySelector('h1');
     const mail = [...body.querySelectorAll('p')].find(p => p.querySelector('a[href^="mailto:" i]'));
     const skip = new Set([h1, mail]);
@@ -299,3 +310,5 @@ export default {
 
   passScore: 0.8
 };
+
+export default step;

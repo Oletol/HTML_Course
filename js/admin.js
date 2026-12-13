@@ -346,7 +346,8 @@ async function openStudent(s) {
     return h('tr', {},
       h('th', { scope: 'row' }, `${st.moduleId === 'html' ? '' : st.moduleTitle + ', '}${st.n}. ${st.title}`),
       h('td', {}, h('span', { class: `badge ${cls}` }, text),
-        p.checkSkipped ? h('span', { class: 'badge badge--warn', title: 'Практика засчитана после нескольких неудачных проверок' }, 'засчитан без проверки') : null),
+        p.checkSkipped ? h('span', { class: 'badge badge--warn', title: 'Практика засчитана без полного прохождения проверки (много попыток или код в целом верный)' }, 'засчитан без проверки') : null,
+        p.quizSkipped ? h('span', { class: 'badge badge--warn', title: 'Тест засчитан после нескольких неудачных попыток' }, 'тест засчитан без прохождения') : null),
       h('td', { class: 'num' }, duration(p.activeSec)),
       h('td', { class: 'num' }, `${p.checkAttempts || 0} / ${p.failedAttempts || 0}`),
       h('td', { class: 'num' }, p.quizAttempts ? `${Math.round((p.quizBestScore || 0) * 100)} % за ${p.quizAttempts}` : '–'),
@@ -414,6 +415,7 @@ function mergeStep(keep, add) {
   });
   out.solutionUsed = !!(keep.solutionUsed || add.solutionUsed);
   out.checkSkipped = !!(keep.checkSkipped || add.checkSkipped);
+  out.quizSkipped = !!(keep.quizSkipped || add.quizSkipped);
   const failed = { ...(keep.failedChecks || {}) };
   Object.entries(add.failedChecks || {}).forEach(([k, v]) => { failed[k] = (failed[k] || 0) + v; });
   if (Object.keys(failed).length) out.failedChecks = failed;

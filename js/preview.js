@@ -73,6 +73,12 @@ export function transformMedia(css, s = {}) {
     out = out.replace(/prefers-reduced-motion\s*:\s*reduce/gi, ALWAYS)
       .replace(/prefers-reduced-motion\s*:\s*no-preference/gi, NEVER);
   }
+  /* 'normal' – привычный режим независимо от настроек системы: так проверки
+     измеряют страницу одинаково у всех студентов */
+  if (s.motion === 'normal') {
+    out = out.replace(/prefers-reduced-motion\s*:\s*reduce/gi, NEVER)
+      .replace(/prefers-reduced-motion\s*:\s*no-preference/gi, ALWAYS);
+  }
   return out;
 }
 

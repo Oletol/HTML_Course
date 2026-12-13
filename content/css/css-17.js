@@ -122,6 +122,7 @@ function areaRules(sel) {
     '      [content-start] minmax(0, var(--page-measure)) [content-end]',
     '      minmax(var(--page-gutter), 1fr) [full-end];',
     '    max-inline-size: none;',
+    '    margin-inline: 0;',
     '    padding-inline: 0;',
     '  }',
     '',
