@@ -37,6 +37,14 @@ const MAX_CODE = 20000;
    'button' – появляется кнопка «Показать правильный код». */
 const SOLUTION_AFTER = 7;
 const SOLUTION_MODE = 'auto';
+
+/* Шаг засчитывается без полной проверки, чтобы студент не застрял:
+   – после SKIP_AFTER неудачных проверок на шаге (после правильного кода
+     остаётся ещё несколько попыток, потом шаг открывает тест);
+   – сразу, если студент проверяет вставленный правильный код без изменений
+     и тот не проходит: ошибка тогда в самом шаге, а не у студента.
+   В статистике такой шаг помечен полем checkSkipped. */
+const SKIP_AFTER = 10;
 const STATUS_RANK = { in_progress: 1, practice_done: 2, completed: 3 };
 
 /* ---------- Профиль ---------- */
@@ -77,7 +85,7 @@ const els = {
 /* ---------- Состояние ---------- */
 const steps = flatSteps();
 let progress = await store.loadProgress();
-let current = null; /* { index, meta, def, ownCode, solutionShown } */
+let current = null; /* { index, meta, def, ownCode, solutionShown, solutionCode } */
 
 const isDone = id => progress[id]?.status === 'completed';
 const lessonsOf = moduleId => steps.filter(s => s.moduleId === moduleId && s.type !== 'assignment');
@@ -351,6 +359,14 @@ function solutionFor(code) {
   return multi ? sol({ html: makeContext(code.html), css: parseCss(code.css) }) : sol(makeContext(code));
 }
 
+/* Тот же код с точностью до переводов строк и пробелов в конце */
+function sameCode(a, b) {
+  const norm = t => String(t ?? '').replace(/\r\n/g, '\n').trimEnd();
+  return multi
+    ? norm(a.html) === norm(b.html) && norm(a.css) === norm(b.css)
+    : norm(a) === norm(b);
+}
+
 function renderRequirements(results) {
   const byId = Object.fromEntries((results || []).map(r => [r.id, r.ok]));
   els.reqList.replaceChildren(...current.def.checks.map(c => {
@@ -485,12 +501,19 @@ async function check() {
   const passed = failed.length === 0;
   renderRequirements(results);
 
+  /* Пропуск: код не проходит, но студент уже много раз пробовал
+     или проверяет вставленное решение, которое само не проходит */
+  const failsNow = (progress[meta.id]?.failedAttempts || 0) + (passed ? 0 : 1);
+  const insertedUnchanged = current.solutionCode != null && sameCode(code, current.solutionCode);
+  const skipped = !passed && def.checks.length > 0 && (failsNow >= SKIP_AFTER || insertedUnchanged);
+
   const patch = {
     inc: { checkAttempts: 1, failedAttempts: passed ? 0 : 1 },
     set: { lastCheckAt: new Date().toISOString() }
   };
   if (failed.length) patch.incMap = { failedChecks: Object.fromEntries(failed.map(id => [id, 1])) };
-  if (passed) {
+  if (skipped) patch.set.checkSkipped = true;
+  if (passed || skipped) {
     if (multi) {
       patch.set.finalCode = code.html.slice(0, MAX_CODE);
       patch.set.finalCss = code.css.slice(0, MAX_CODE);
@@ -500,11 +523,18 @@ async function check() {
     if ((STATUS_RANK[progress[meta.id]?.status] || 0) < 2) patch.set.status = 'practice_done';
   }
   progress[meta.id] = await store.updateStep(meta.id, patch);
-  store.logEvent(passed ? 'check_pass' : 'check_fail', meta.id, { failed, typos: diagnostics.length });
+  store.logEvent(passed ? 'check_pass' : skipped ? 'check_skip' : 'check_fail', meta.id, { failed, typos: diagnostics.length });
 
-  if (passed) {
+  if (passed || skipped) {
     clearFeedback();
-    setStatus('Все требования выполнены.', 'ok');
+    if (skipped) {
+      const rest = failed.length;
+      const msg = `Шаг засчитан, хотя ${rest} ${plural(rest, 'требование не выполнено', 'требования не выполнены', 'требований не выполнено')}. Переходите к тесту; к этому заданию можно вернуться позже.`;
+      setStatus(msg, 'ok');
+      toast(msg, 6000);
+    } else {
+      setStatus('Все требования выполнены.', 'ok');
+    }
     renderButtons();
     runQuiz();
     return;
@@ -558,6 +588,7 @@ async function insertSolution(ownCode) {
 
   current.ownCode = ownCode;
   current.solutionShown = true;
+  current.solutionCode = solution;
   setCode(solution);
   saveDraftNow();
   renderNow();

@@ -345,7 +345,8 @@ async function openStudent(s) {
     const errs = topFailed(st.id, p.failedChecks);
     return h('tr', {},
       h('th', { scope: 'row' }, `${st.moduleId === 'html' ? '' : st.moduleTitle + ', '}${st.n}. ${st.title}`),
-      h('td', {}, h('span', { class: `badge ${cls}` }, text)),
+      h('td', {}, h('span', { class: `badge ${cls}` }, text),
+        p.checkSkipped ? h('span', { class: 'badge badge--warn', title: 'Практика засчитана после нескольких неудачных проверок' }, 'засчитан без проверки') : null),
       h('td', { class: 'num' }, duration(p.activeSec)),
       h('td', { class: 'num' }, `${p.checkAttempts || 0} / ${p.failedAttempts || 0}`),
       h('td', { class: 'num' }, p.quizAttempts ? `${Math.round((p.quizBestScore || 0) * 100)} % за ${p.quizAttempts}` : '–'),
@@ -412,6 +413,7 @@ function mergeStep(keep, add) {
     if (vals.length) out[k] = vals[vals.length - 1];
   });
   out.solutionUsed = !!(keep.solutionUsed || add.solutionUsed);
+  out.checkSkipped = !!(keep.checkSkipped || add.checkSkipped);
   const failed = { ...(keep.failedChecks || {}) };
   Object.entries(add.failedChecks || {}).forEach(([k, v]) => { failed[k] = (failed[k] || 0) + v; });
   if (Object.keys(failed).length) out.failedChecks = failed;

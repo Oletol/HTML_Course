@@ -28,7 +28,7 @@
    и соседние шаги.
    ================================================================== */
 
-import { diagnoseCss } from '../../js/cssvalidator.js';
+import { diagnoseCss, parseCss } from '../../js/cssvalidator.js';
 import {
   linked, syntax, cssLine, lastLine, declFor, isRootRule, baseTokens,
   stripDecls, addToHead, STYLE_LINK
@@ -120,9 +120,16 @@ function face(family, weight, file, range) {
   ].join('\n');
 }
 
-const FONT_FACES = [
+/* Комментарии решения: при повторной вставке они убираются вместе со своими правилами */
+const NOTE_FACES = [
   '/* Шрифты проекта: одно правило на начертание и подмножество.',
-  '   Файлы лежат в папке fonts/, адрес в url() указан от корня сайта. */',
+  '   Файлы лежат в папке fonts/, адрес в url() указан от корня сайта. */'
+].join('\n');
+const NOTE_TOKENS = '/* Шрифтовые стеки проекта: роль, а не название шрифта */';
+const NOTE_HEADINGS = '/* Заголовки верхних уровней набраны акцентным шрифтом */';
+
+const FONT_FACES = [
+  NOTE_FACES,
   '',
   face('PT Sans', 400, 'pt-sans-cyrillic-400-normal.woff2', CYRILLIC_RANGE),
   '',
@@ -140,7 +147,7 @@ const FONT_FACES = [
 const FONT_RULES = [
   '@layer base {',
   '  :root {',
-  '    /* Шрифтовые стеки проекта: роль, а не название шрифта */',
+  `    ${NOTE_TOKENS}`,
   '    --font-base: "PT Sans", Arial, sans-serif;',
   '    --font-display: "Oswald", "PT Sans", Arial, sans-serif;',
   '  }',
@@ -149,7 +156,7 @@ const FONT_RULES = [
   '    font-family: var(--font-base);',
   '  }',
   '',
-  '  /* Заголовки верхних уровней набраны акцентным шрифтом */',
+  `  ${NOTE_HEADINGS}`,
   '  :where(h1, h2) {',
   '    font-family: var(--font-display);',
   '  }',
@@ -262,12 +269,19 @@ function baseCss(title) {
   ].join('\n');
 }
 
-/* Объявления шрифта, записанные стеком напрямую: их место занимают токены */
-const literalFamilyDecls = c => c.css.decls.filter(d =>
-  d.prop.toLowerCase() === 'font-family' &&
-  !/^@font-face\b/i.test(d.rule?.prelude || '') &&
-  !/var\(\s*--/.test(d.value) &&
-  !/^inherit$/i.test(d.value.trim()));
+/* Всё, что в таблице стилей относится к шрифтам: правила @font-face, шрифтовые
+   токены на :root, объявления font-family (стеком или через var()) и сокращённая
+   запись font. Решение заменяет это целиком, поэтому прежние попытки студента –
+   неполные @font-face, токены с другими именами, повторная вставка решения –
+   не конфликтуют с новыми правилами и не накапливаются. */
+const fontDecls = parsed => parsed.decls.filter(d => {
+  const prop = d.prop.toLowerCase();
+  const value = d.value.trim();
+  if (/^@font-face\b/i.test(d.rule?.prelude || '')) return true;
+  if (prop === 'font-family') return !/^inherit$/i.test(value);
+  if (prop === 'font') return !/^inherit$/i.test(value);
+  return prop.startsWith('--') && isRootRule(d.rule) && (/^--font/i.test(prop) || GENERIC.test(value));
+});
 
 /* Правила @font-face ставятся после объявления слоёв, до самих слоёв */
 function withFontFaces(css, block) {
@@ -475,11 +489,14 @@ export default {
           const files = new Set(regular.map(f => srcFile(f.src)));
           if (!bold.some(f => !files.has(srcFile(f.src)))) return false;
         }
-        const el = m.q('main strong') || m.q('strong') || m.q('h3');
-        if (!el) return false;
-        if (firstFamily(m.cs(el).fontFamily) !== family) return false;
-        if (Number(m.cs(el).fontWeight) < 600) return false;
-        const loaded = await loadFaces(m, `700 1em "${raw}"`, el.textContent);
+        /* Полужирный элемент основного шрифта: strong, b, заголовок третьего и ниже, ячейка-заголовок.
+           Если на странице таких нет, достаточно того, что начертание 700 подключено и загружается. */
+        const el = m.q('main strong') || m.q('strong') || m.q('b') || m.q('h3') || m.q('h4') || m.q('th');
+        if (el) {
+          if (firstFamily(m.cs(el).fontFamily) !== family) return false;
+          if (Number(m.cs(el).fontWeight) < 600) return false;
+        }
+        const loaded = await loadFaces(m, `700 1em "${raw}"`, el ? el.textContent : 'Аа Bb');
         return loaded.length > 0;
       },
       where: c => cssLine(c, /font-weight\s*:\s*700/i) ?? cssLine(c, /@font-face/i) ?? lastLine(c),
@@ -519,7 +536,7 @@ export default {
         if (!token || !GENERIC.test(token.value)) return false;
         const m = await c.measure(1280);
         const body = m.q('body');
-        const p = m.q('main p');
+        const p = m.q('main p') || m.q('p');
         if (!body || !p) return false;
         const raw = rawFamily(m.cs(body).fontFamily);
         const family = norm(raw);
@@ -572,8 +589,14 @@ export default {
 
     const title = (c.html.text('h1') || 'Мой проект').replace(/\*\//g, '');
     let css = c.css.text;
-    if (!css.trim() || diagnoseCss(css).length) css = baseCss(title);
-    else css = stripDecls(css, literalFamilyDecls(c));
+    if (css.trim() && !diagnoseCss(css).length) {
+      css = [NOTE_FACES, NOTE_TOKENS, NOTE_HEADINGS].reduce((t, note) => t.split(note).join(''), css);
+      css = stripDecls(css, fontDecls(parseCss(css))).replace(/^[ \t]+$/gm, '');
+      /* Если после очистки таблица стилей стала некорректной, начинаем с результата шага 7 */
+      if (!css.trim() || diagnoseCss(css).length) css = baseCss(title);
+    } else {
+      css = baseCss(title);
+    }
     css = withFontFaces(css, FONT_FACES);
     css = `${css.replace(/\s*$/, '')}\n\n${FONT_RULES}\n`;
     return { html, css };
